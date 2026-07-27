@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Карта Космоса - Сектора</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Courier New', monospace;
+            background: #000011;
+            color: #00ff00;
+            overflow: hidden;
+        }
+
+        #container {
+            display: flex;
+            height: 100vh;
+        }
+
+        #map-container {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+        }
+
+        #space-map {
+            width: 100%;
+            height: 100%;
+            cursor: grab;
+        }
+
+        #space-map:active {
+            cursor: grabbing;
+        }
+
+        #sidebar {
+            width: 300px;
+            background: rgba(0, 20, 40, 0.9);
+            border-left: 2px solid #00ff00;
+            padding: 20px;
+            overflow-y: auto;
+        }
+
+        h1 {
+            font-size: 18px;
+            margin-bottom: 20px;
+            text-align: center;
+            text-shadow: 0 0 10px #00ff00;
+        }
+
+        .info-panel {
+            background: rgba(0, 50, 100, 0.3);
+            border: 1px solid #00ff00;
+            padding: 15px;
+            margin-bottom: 15px;
+            border-radius: 5px;
+        }
+
+        .info-label {
+            font-weight: bold;
+            color: #00ffff;
+            margin-bottom: 5px;
+        }
+
+        .info-value {
+            font-size: 14px;
+            margin-bottom: 10px;
+        }
+
+        .sector-list {
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .sector-item {
+            padding: 8px;
+            margin: 5px 0;
+            background: rgba(0, 100, 50, 0.2);
+            border: 1px solid #00aa00;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .sector-item:hover {
+            background: rgba(0, 200, 100, 0.4);
+            transform: translateX(5px);
+        }
+
+        .sector-item.active {
+            background: rgba(0, 255, 100, 0.6);
+            border-color: #00ff00;
+        }
+
+        .controls {
+            margin-top: 20px;
+        }
+
+        button {
+            width: 100%;
+            padding: 10px;
+            margin: 5px 0;
+            background: rgba(0, 100, 50, 0.5);
+            border: 1px solid #00ff00;
+            color: #00ff00;
+            cursor: pointer;
+            font-family: inherit;
+            transition: all 0.3s;
+        }
+
+        button:hover {
+            background: rgba(0, 200, 100, 0.7);
+        }
+
+        .star {
+            fill: #ffffff;
+        }
+
+        .sector-boundary {
+            fill: none;
+            stroke: #00ff00;
+            stroke-width: 1;
+            opacity: 0.6;
+        }
+
+        .sector-label {
+            fill: #00ffff;
+            font-size: 12px;
+            text-anchor: middle;
+            dominant-baseline: middle;
+        }
+
+        .coordinate-label {
+            fill: #ff00ff;
+            font-size: 10px;
+            text-anchor: middle;
+        }
+
+        .center-point {
+            fill: #ffff00;
+        }
+
+        .axis-line {
+            stroke: #333333;
+            stroke-width: 1;
+            stroke-dasharray: 5, 5;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="map-container">
+            <svg id="space-map"></svg>
+        </div>
+        <div id="sidebar">
+            <h1>🚀 КАРТА КОСМОСА</h1>
+            
+            <div class="info-panel">
+                <div class="info-label">Текущий сектор:</div>
+                <div class="info-value" id="current-sector">Не выбран</div>
+                
+                <div class="info-label">Координаты:</div>
+                <div class="info-value" id="coordinates">X: 0, Y: 0</div>
+                
+                <div class="info-label">Расстояние от центра:</div>
+                <div class="info-value" id="distance">0 км</div>
+            </div>
+
+            <div class="info-panel">
+                <div class="info-label">Все сектора:</div>
+                <div class="sector-list" id="sector-list"></div>
+            </div>
+
+            <div class="controls">
+                <button onclick="resetView()">↺ Сбросить вид</button>
+                <button onclick="toggleGrid()">⊞ Сетка координат</button>
+                <button onclick="zoomIn()">🔍 Приблизить</button>
+                <button onclick="zoomOut()">🔎 Отдалить</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Константы
+        const SECTOR_SIZE = 20; // 20 км от центра
+        const MAP_WIDTH = 2000;
+        const MAP_HEIGHT = 2000;
+        const CENTER_X = MAP_WIDTH / 2;
+        const CENTER_Y = MAP_HEIGHT / 2;
+        const SCALE_FACTOR = 50; // 1 км = 50 пикселей
+
+        // Состояние
+        let sectors = [];
+        let selectedSector = null;
+        let showCoordinates = true;
+        let zoom = 1;
+        let panX = 0;
+        let panY = 0;
+        let isDragging = false;
+        let lastMouseX = 0;
+        let lastMouseY = 0;
+
+        // Инициализация
+        function init() {
+            generateSectors();
+            renderMap();
+            renderSectorList();
+            setupEventListeners();
+        }
+
+        // Генерация секторов
+        function generateSectors() {
+            const sectorNames = [
+                'Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon',
+                'Zeta', 'Eta', 'Theta', 'Iota', 'Kappa',
+                'Lambda', 'Mu', 'Nu', 'Xi', 'Omicron',
+                'Pi', 'Rho', 'Sigma', 'Tau', 'Upsilon'
+            ];
+
+            // Создаем сектора в разных квадрантах
+            let id = 1;
+            for (let qx = -2; qx <= 2; qx++) {
+                for (let qy = -2; qy <= 2; qy++) {
+                    if (qx === 0 && qy === 0) continue; // Пропускаем центр
+                    
+                    const name = sectorNames[(id - 1) % sectorNames.length] + '-' + 
+                                Math.abs(qx) + Math.abs(qy);
+                    
+                    sectors.push({
+                        id: id,
+                        name: name,
+                        centerX: qx * SECTOR_SIZE,
+                        centerY: qy * SECTOR_SIZE,
+                        objects: generateSectorObjects(qx * SECTOR_SIZE, qy * SECTOR_SIZE)
+                    });
+                    id++;
+                }
+            }
+
+            // Добавляем центральный сектор
+            sectors.unshift({
+                id: 0,
+                name: 'Central-00',
+                centerX: 0,
+                centerY: 0,
+                objects: []
+            });
+        }
+
+        // Генерация объектов внутри сектора
+        function generateSectorObjects(centerX, centerY) {
+            const objects = [];
+            const numObjects = Math.floor(Math.random() * 5) + 1;
+            
+            for (let i = 0; i < numObjects; i++) {
+                const offsetX = (Math.random() - 0.5) * SECTOR_SIZE * 0.8;
+                const offsetY = (Math.random() - 0.5) * SECTOR_SIZE * 0.8;
+                
+                objects.push({
+                    x: centerX + offsetX,
+                    y: centerY + offsetY,
+                    type: Math.random() > 0.7 ? 'station' : 'asteroid',
+                    name: `OBJ-${Math.floor(Math.random() * 1000)}`
+                });
+            }
+            
+            return objects;
+        }
+
+        // Рендеринг карты
+        function renderMap() {
+            const svg = document.getElementById('space-map');
+            svg.innerHTML = '';
+            svg.setAttribute('viewBox', `${-MAP_WIDTH/2} ${-MAP_HEIGHT/2} ${MAP_WIDTH} ${MAP_HEIGHT}`);
+
+            // Группа для трансформаций
+            const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            g.setAttribute('transform', `translate(${panX}, ${panY}) scale(${zoom})`);
+            g.setAttribute('id', 'map-content');
+            svg.appendChild(g);
+
+            // Фон
+            const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+            rect.setAttribute('x', -MAP_WIDTH/2);
+            rect.setAttribute('y', -MAP_HEIGHT/2);
+            rect.setAttribute('width', MAP_WIDTH);
+            rect.setAttribute('height', MAP_HEIGHT);
+            rect.setAttribute('fill', '#000011');
+            g.appendChild(rect);
+
+            // Звезды
+            renderStars(g);
+
+            // Оси координат
+            if (showCoordinates) {
+                renderAxes(g);
+            }
+
+            // Границы секторов
+            sectors.forEach(sector => {
+                renderSector(g, sector);
+            });
+
+            // Центральная точка
+            const centerCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            centerCircle.setAttribute('cx', 0);
+            centerCircle.setAttribute('cy', 0);
+            centerCircle.setAttribute('r', 5);
+            centerCircle.setAttribute('class', 'center-point');
+            g.appendChild(centerCircle);
+
+            // Метка центра
+            if (showCoordinates) {
+                const centerLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                centerLabel.setAttribute('x', 0);
+                centerLabel.setAttribute('y', -15);
+                centerLabel.setAttribute('class', 'coordinate-label');
+                centerLabel.textContent = '0, 0';
+                g.appendChild(centerLabel);
+            }
+        }
+
+        // Рендеринг звезд
+        function renderStars(container) {
+            for (let i = 0; i < 500; i++) {
+                const star = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                const x = (Math.random() - 0.5) * MAP_WIDTH;
+                const y = (Math.random() - 0.5) * MAP_HEIGHT;
+                const r = Math.random() * 1.5 + 0.5;
+                
+                star.setAttribute('cx', x);
+                star.setAttribute('cy', y);
+                star.setAttribute('r', r);
+                star.setAttribute('class', 'star');
+                star.setAttribute('opacity', Math.random() * 0.5 + 0.5);
+                container.appendChild(star);
+            }
+        }
+
+        // Рендеринг осей
+        function renderAxes(container) {
+            // Горизонтальная ось
+            const xAxis = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            xAxis.setAttribute('x1', -MAP_WIDTH/2);
+            xAxis.setAttribute('y1', 0);
+            xAxis.setAttribute('x2', MAP_WIDTH/2);
+            xAxis.setAttribute('y2', 0);
+            xAxis.setAttribute('class', 'axis-line');
+            container.appendChild(xAxis);
+
+            // Вертикальная ось
+            const yAxis = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            yAxis.setAttribute('x1', 0);
+            yAxis.setAttribute('y1', -MAP_HEIGHT/2);
+            yAxis.setAttribute('x2', 0);
+            yAxis.setAttribute('y2', MAP_HEIGHT/2);
+            yAxis.setAttribute('class', 'axis-line');
+            container.appendChild(yAxis);
+
+            // Метки координат каждые 10 км
+            for (let i = -10; i <= 10; i += 2) {
+                if (i === 0) continue;
+                
+                const xLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                xLabel.setAttribute('x', i * SCALE_FACTOR);
+                xLabel.setAttribute('y', 15);
+                xLabel.setAttribute('class', 'coordinate-label');
+                xLabel.textContent = `${i * 10}`;
+                container.appendChild(xLabel);
+
+                const yLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                yLabel.setAttribute('x', 15);
+                yLabel.setAttribute('y', i * SCALE_FACTOR);
+                yLabel.setAttribute('class', 'coordinate-label');
+                yLabel.textContent = `${i * 10}`;
+                container.appendChild(yLabel);
+            }
+        }
+
+        // Рендеринг сектора
+        function renderSector(container, sector) {
+            const x = sector.centerX * SCALE_FACTOR;
+            const y = sector.centerY * SCALE_FACTOR;
+            const size = SECTOR_SIZE * SCALE_FACTOR;
+
+            // Граница сектора
+            const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+            rect.setAttribute('x', x - size/2);
+            rect.setAttribute('y', y - size/2);
+            rect.setAttribute('width', size);
+            rect.setAttribute('height', size);
+            rect.setAttribute('class', 'sector-boundary');
+            
+            if (selectedSector && selectedSector.id === sector.id) {
+                rect.setAttribute('stroke', '#ffff00');
+                rect.setAttribute('stroke-width', '2');
+                rect.setAttribute('fill', 'rgba(255, 255, 0, 0.1)');
+            } else {
+                rect.setAttribute('fill', 'rgba(0, 255, 0, 0.05)');
+            }
+            
+            rect.addEventListener('click', () => selectSector(sector));
+            container.appendChild(rect);
+
+            // Название сектора
+            const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            label.setAttribute('x', x);
+            label.setAttribute('y', y);
+            label.setAttribute('class', 'sector-label');
+            label.textContent = sector.name;
+            container.appendChild(label);
+
+            // Объекты внутри сектора
+            if (showCoordinates) {
+                sector.objects.forEach(obj => {
+                    const objX = obj.x * SCALE_FACTOR;
+                    const objY = obj.y * SCALE_FACTOR;
+
+                    const objCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                    objCircle.setAttribute('cx', objX);
+                    objCircle.setAttribute('cy', objY);
+                    objCircle.setAttribute('r', obj.type === 'station' ? 4 : 2);
+                    objCircle.setAttribute('fill', obj.type === 'station' ? '#00ffff' : '#ff6600');
+                    container.appendChild(objCircle);
+
+                    const objLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                    objLabel.setAttribute('x', objX);
+                    objLabel.setAttribute('y', objY - 8);
+                    objLabel.setAttribute('class', 'coordinate-label');
+                    objLabel.textContent = `${Math.round(obj.x)},${Math.round(obj.y)}`;
+                    container.appendChild(objLabel);
+                });
+            }
+        }
+
+        // Рендеринг списка секторов
+        function renderSectorList() {
+            const list = document.getElementById('sector-list');
+            list.innerHTML = '';
+
+            sectors.forEach(sector => {
+                const item = document.createElement('div');
+                item.className = 'sector-item' + (selectedSector && selectedSector.id === sector.id ? ' active' : '');
+                item.textContent = `${sector.name} (${sector.centerX}, ${sector.centerY})`;
+                item.addEventListener('click', () => {
+                    selectSector(sector);
+                    centerOnSector(sector);
+                });
+                list.appendChild(item);
+            });
+        }
+
+        // Выбор сектора
+        function selectSector(sector) {
+            selectedSector = sector;
+            document.getElementById('current-sector').textContent = sector.name;
+            document.getElementById('coordinates').textContent = `X: ${sector.centerX}, Y: ${sector.centerY}`;
+            document.getElementById('distance').textContent = `${calculateDistance(sector)} км`;
+            
+            renderMap();
+            renderSectorList();
+        }
+
+        // Расчет расстояния от центра
+        function calculateDistance(sector) {
+            return Math.sqrt(sector.centerX ** 2 + sector.centerY ** 2).toFixed(2);
+        }
+
+        // Центрирование на секторе
+        function centerOnSector(sector) {
+            panX = -sector.centerX * SCALE_FACTOR * zoom;
+            panY = -sector.centerY * SCALE_FACTOR * zoom;
+            renderMap();
+        }
+
+        // Настройка обработчиков событий
+        function setupEventListeners() {
+            const svg = document.getElementById('space-map');
+
+            svg.addEventListener('mousedown', (e) => {
+                isDragging = true;
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+            });
+
+            svg.addEventListener('mousemove', (e) => {
+                if (isDragging) {
+                    const dx = e.clientX - lastMouseX;
+                    const dy = e.clientY - lastMouseY;
+                    panX += dx;
+                    panY += dy;
+                    lastMouseX = e.clientX;
+                    lastMouseY = e.clientY;
+                    renderMap();
+                }
+            });
+
+            svg.addEventListener('mouseup', () => {
+                isDragging = false;
+            });
+
+            svg.addEventListener('mouseleave', () => {
+                isDragging = false;
+            });
+
+            svg.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                const delta = e.deltaY > 0 ? 0.9 : 1.1;
+                zoom *= delta;
+                zoom = Math.max(0.1, Math.min(5, zoom));
+                renderMap();
+            });
+        }
+
+        // Функции управления
+        function resetView() {
+            zoom = 1;
+            panX = 0;
+            panY = 0;
+            selectedSector = null;
+            document.getElementById('current-sector').textContent = 'Не выбран';
+            document.getElementById('coordinates').textContent = 'X: 0, Y: 0';
+            document.getElementById('distance').textContent = '0 км';
+            renderMap();
+            renderSectorList();
+        }
+
+        function toggleGrid() {
+            showCoordinates = !showCoordinates;
+            renderMap();
+        }
+
+        function zoomIn() {
+            zoom *= 1.2;
+            zoom = Math.min(5, zoom);
+            renderMap();
+        }
+
+        function zoomOut() {
+            zoom *= 0.8;
+            zoom = Math.max(0.1, zoom);
+            renderMap();
+        }
+
+        // Запуск
+        init();
+    </script>
+</body>
+</html>
